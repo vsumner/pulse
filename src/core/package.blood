@@ -1,0 +1,5 @@
+Package {
+    name: "pulsecore"
+    caps: []
+    ffi: Ffi { symbols: ["pulse_worktree_count"] }
+}

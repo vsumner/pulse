@@ -1,0 +1,48 @@
+namespace pulsecore
+
+priv fn worktree_field(field: [u8]) -> bool {
+    field.len() > 9 && std.bytes.eq(field[..9], b"worktree ")
+}
+
+// Git's --porcelain -z format terminates fields with NUL and records
+// with an additional NUL. A partial observation is not an empty repo.
+priv fn count_worktrees(data: [u8]) -> i32 {
+    let at: u64 = 0
+    let count: i32 = 0
+    let need_path = true
+    while at < data.len() {
+        let end = std.bytes.find_byte(data, at, data.len(), 0)
+        if end == data.len() { return -1 }
+        let field = data[at..end]
+        if need_path {
+            if !worktree_field(field) { return -1 }
+            need_path = false
+        } else if field.len() == 0 {
+            count += 1
+            need_path = true
+        } else if worktree_field(field) {
+            return -1
+        }
+        at = end + 1
+    }
+    if !need_path || count == 0 { return -1 }
+    count
+}
+
+@export("pulse_worktree_count")
+pub fn exported_count(data: [u8]) -> i32 {
+    count_worktrees(data)
+}
+
+test "one complete record" {
+    assert count_worktrees(b"worktree /demo\x00HEAD deadbeef\x00branch refs/heads/main\x00\x00") == 1
+}
+test "newline in a path does not split the record" {
+    assert count_worktrees(b"worktree /demo\nbranch refs/heads/not-a-field\x00detached\x00\x00worktree /other\x00bare\x00\x00") == 2
+}
+test "incomplete or malformed observations are unknown" {
+    assert count_worktrees(b"") == -1
+    assert count_worktrees(b"worktree /demo\x00") == -1
+    assert count_worktrees(b"HEAD deadbeef\x00\x00") == -1
+    assert count_worktrees(b"worktree /demo\x00worktree /other\x00\x00") == -1
+}
